@@ -14,6 +14,8 @@ export default defineConfig({
         PORT: "4000",
         FAKE_EXTERNALS: "1",
         DATABASE_PATH: ":memory:",
+        // Every spec shares this one backend from one IP.
+        CHAT_RATE_LIMIT: "1000",
       },
       url: "http://localhost:4000/health",
       reuseExistingServer: false,
