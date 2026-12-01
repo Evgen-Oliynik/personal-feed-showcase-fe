@@ -21,7 +21,8 @@ export function relativeDate(iso: string, now = Date.now()): string {
   const rtf = new Intl.RelativeTimeFormat("en", { numeric: "auto" });
   for (const [unit, size] of UNITS) {
     if (Math.abs(diffSec) >= size)
-      return rtf.format(Math.round(diffSec / size), unit);
+      // Whole elapsed units, truncated toward zero: 59.5 minutes is "59 minutes".
+      return rtf.format(Math.trunc(diffSec / size), unit);
   }
   return rtf.format(0, "second");
 }
