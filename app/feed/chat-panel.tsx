@@ -5,6 +5,7 @@ import {
   askChat,
   buildHistory,
   NOT_COVERED,
+  RATE_LIMITED,
   UNAVAILABLE,
   type ChatSource,
 } from "@/lib/chat";
@@ -13,7 +14,7 @@ interface Turn {
   question: string;
   answer: string;
   sources: ChatSource[];
-  status: "streaming" | "done" | "error";
+  status: "streaming" | "done" | "error" | "rateLimited";
 }
 
 const BADGE = { read: "Read", watch: "Watch", listen: "Listen" } as const;
@@ -51,9 +52,19 @@ export function ChatPanel({ onClose }: { onClose: () => void }) {
   const [turns, setTurns] = useState<Turn[]>([]);
   const [question, setQuestion] = useState("");
   const [streaming, setStreaming] = useState(false);
+  const [rateLimited, setRateLimited] = useState(false);
   const abort = useRef<AbortController | null>(null);
+  const retryTimer = useRef<ReturnType<typeof setTimeout> | undefined>(
+    undefined,
+  );
 
-  useEffect(() => () => abort.current?.abort(), []);
+  useEffect(
+    () => () => {
+      abort.current?.abort();
+      clearTimeout(retryTimer.current);
+    },
+    [],
+  );
 
   const patchLast = (patch: (t: Turn) => Turn) =>
     setTurns((all) => all.map((t, i) => (i === all.length - 1 ? patch(t) : t)));
@@ -61,7 +72,7 @@ export function ChatPanel({ onClose }: { onClose: () => void }) {
   async function send(e: React.FormEvent) {
     e.preventDefault();
     const q = question.trim();
-    if (!q || streaming) return;
+    if (!q || streaming || rateLimited) return;
     const history = buildHistory(turns);
     setQuestion("");
     setStreaming(true);
@@ -71,19 +82,28 @@ export function ChatPanel({ onClose }: { onClose: () => void }) {
     ]);
     const controller = new AbortController();
     abort.current = controller;
-    let failed = true;
+    let status: Turn["status"] = "error";
     for await (const ev of askChat(q, history, controller.signal)) {
       if (ev.type === "sources")
         patchLast((t) => ({ ...t, sources: ev.sources }));
       else if (ev.type === "delta")
         patchLast((t) => ({ ...t, answer: t.answer + ev.text }));
       else if (ev.type === "error") break;
-      else if (ev.type === "done") {
-        failed = false;
+      else if (ev.type === "rateLimited") {
+        status = "rateLimited";
+        setRateLimited(true);
+        clearTimeout(retryTimer.current);
+        retryTimer.current = setTimeout(
+          () => setRateLimited(false),
+          ev.retryAfter * 1000,
+        );
+        break;
+      } else if (ev.type === "done") {
+        status = "done";
         break;
       }
     }
-    patchLast((t) => ({ ...t, status: failed ? "error" : "done" }));
+    patchLast((t) => ({ ...t, status }));
     setStreaming(false);
   }
 
@@ -113,6 +133,10 @@ export function ChatPanel({ onClose }: { onClose: () => void }) {
               </p>
               {t.status === "error" ? (
                 <p role="alert">{UNAVAILABLE}</p>
+              ) : t.status === "rateLimited" ? (
+                <p data-testid="rate-limited" className="text-sm text-zinc-500">
+                  {RATE_LIMITED}
+                </p>
               ) : t.answer.trim() === NOT_COVERED ? (
                 <p data-testid="not-covered" className="text-sm text-zinc-500">
                   {NOT_COVERED}
@@ -167,7 +191,7 @@ export function ChatPanel({ onClose }: { onClose: () => void }) {
         />
         <button
           type="submit"
-          disabled={streaming || question.trim() === ""}
+          disabled={streaming || rateLimited || question.trim() === ""}
           className="min-h-11 rounded bg-foreground px-4 font-semibold text-background disabled:opacity-50"
         >
           Send

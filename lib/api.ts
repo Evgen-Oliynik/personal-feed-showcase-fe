@@ -34,9 +34,11 @@ export class ApiError extends Error {
   }
 }
 
+/** `NEXT_PUBLIC_API_URL` + `path`; throws when the variable is unset or empty. */
 export function apiUrl(path: string): string {
-  const base = process.env.NEXT_PUBLIC_API_URL!;
-  return `${base.replace(/\/+$/, "")}${path}`;
+  const base = process.env.NEXT_PUBLIC_API_URL?.replace(/\/+$/, "");
+  if (!base) throw new Error("NEXT_PUBLIC_API_URL is not set");
+  return `${base}${path}`;
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {

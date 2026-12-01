@@ -155,7 +155,7 @@ Requires **Node.js 24** and npm, and the API running (see its README).
 
 ```bash
 npm ci
-cp .env.example .env.local   # only if the API is not on http://localhost:4000
+cp .env.example .env.local   # NEXT_PUBLIC_API_URL is required; edit it if the API is elsewhere
 npm run dev                  # http://localhost:3000
 ```
 
@@ -193,9 +193,9 @@ can go at a time. The API checkout must sit next to this one.
 
 ## Environment
 
-| Variable | Default | Description |
-|----------|---------|-------------|
-| `NEXT_PUBLIC_API_URL` | `http://localhost:4000` | Base URL of the API; inlined at build time |
+| Variable | Required | Description |
+|----------|----------|-------------|
+| `NEXT_PUBLIC_API_URL` | yes | Base URL of the API, e.g. `http://localhost:4000`; inlined at build time. `apiUrl` throws `NEXT_PUBLIC_API_URL is not set` without it |
 
 ## Notes
 

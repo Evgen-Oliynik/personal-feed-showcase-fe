@@ -18,9 +18,11 @@ describe("api", () => {
     vi.unstubAllEnvs();
   });
 
-  it("defaults to localhost:4000", () => {
+  it("throws when NEXT_PUBLIC_API_URL is unset or empty", () => {
     vi.stubEnv("NEXT_PUBLIC_API_URL", "");
-    expect(apiUrl("/topics")).toBe("http://localhost:4000/topics");
+    expect(() => apiUrl("/topics")).toThrow("NEXT_PUBLIC_API_URL is not set");
+    vi.stubEnv("NEXT_PUBLIC_API_URL", undefined);
+    expect(() => apiUrl("/topics")).toThrow("NEXT_PUBLIC_API_URL is not set");
   });
 
   it("uses NEXT_PUBLIC_API_URL and trims trailing slashes", () => {

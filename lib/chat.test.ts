@@ -4,6 +4,7 @@ import {
   buildHistory,
   createSseParser,
   NOT_COVERED,
+  parseRetryAfter,
   UNAVAILABLE,
   type ChatEvent,
 } from "./chat";
@@ -91,6 +92,50 @@ describe("askChat", () => {
     );
     expect(await collect("q")).toEqual([{ type: "error" }]);
   });
+
+  it("reports a 429 as rate-limited with its Retry-After seconds", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        new Response('{"statusCode":429}', {
+          status: 429,
+          headers: { "Retry-After": "42" },
+        }),
+      ),
+    );
+    expect(await collect("q")).toEqual([
+      { type: "rateLimited", retryAfter: 42 },
+    ]);
+  });
+
+  it("defaults a 429 without Retry-After to 60 seconds", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(new Response(null, { status: 429 })),
+    );
+    expect(await collect("q")).toEqual([
+      { type: "rateLimited", retryAfter: 60 },
+    ]);
+  });
+});
+
+describe("parseRetryAfter", () => {
+  it("reads whole seconds", () => {
+    expect(parseRetryAfter("7")).toBe(7);
+    expect(parseRetryAfter(" 0 ")).toBe(0);
+  });
+
+  it("falls back to 60 when missing or not a number", () => {
+    for (const h of [
+      null,
+      "",
+      "soon",
+      "-5",
+      "1.5",
+      "Wed, 21 Oct 2026 07:28:00 GMT",
+    ])
+      expect(parseRetryAfter(h)).toBe(60);
+  });
 });
 
 describe("buildHistory", () => {
@@ -115,6 +160,16 @@ describe("buildHistory", () => {
         { question: "y", answer: NOT_COVERED, status: "done" },
       ]).map((m) => m.content),
     ).toEqual(["x", UNAVAILABLE, "y", NOT_COVERED]);
+  });
+
+  it("leaves rate-limited turns out", () => {
+    expect(
+      buildHistory([
+        done(1),
+        { question: "limited", answer: "", status: "rateLimited" },
+        done(2),
+      ]).map((m) => m.content),
+    ).toEqual(["q1", "a1", "q2", "a2"]);
   });
 
   it("is empty without turns", () => {

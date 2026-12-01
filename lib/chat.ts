@@ -3,6 +3,9 @@ import { readTopics } from "./topics-store";
 
 export const NOT_COVERED = "This is not in the collected materials";
 export const UNAVAILABLE = "The assistant is unavailable right now";
+export const RATE_LIMITED = "You've reached request limit, try later";
+/** Seconds to wait when a `429` carries no usable `Retry-After`. */
+export const DEFAULT_RETRY_AFTER_SEC = 60;
 
 export interface ChatSource {
   n: number;
@@ -17,7 +20,8 @@ export type ChatEvent =
   | { type: "sources"; sources: ChatSource[] }
   | { type: "delta"; text: string }
   | { type: "done" }
-  | { type: "error" };
+  | { type: "error" }
+  | { type: "rateLimited"; retryAfter: number };
 
 export interface ChatMessage {
   role: "user" | "assistant";
@@ -29,14 +33,17 @@ export const HISTORY_PAIRS = 6;
 interface PastTurn {
   question: string;
   answer: string;
-  status: "streaming" | "done" | "error";
+  status: "streaming" | "done" | "error" | "rateLimited";
 }
 
-/** The last 6 finished question/answer pairs, oldest first, each answer as it was shown. */
+/**
+ * The last 6 finished question/answer pairs, oldest first, each answer as it was shown.
+ * A rate-limited turn never reached the assistant, so it is left out.
+ */
 export function buildHistory(turns: PastTurn[]): ChatMessage[] {
   return turns
     .filter((t) => t.status === "error" || t.answer.trim() !== "")
-    .filter((t) => t.status !== "streaming")
+    .filter((t) => t.status !== "streaming" && t.status !== "rateLimited")
     .slice(-HISTORY_PAIRS)
     .flatMap((t): ChatMessage[] => [
       { role: "user", content: t.question },
@@ -98,7 +105,16 @@ function parseBlock(block: string): ChatEvent | null {
   }
 }
 
-/** POST /chat and yield its SSE events; a network failure becomes one `error` event. */
+/** `Retry-After` in seconds; `DEFAULT_RETRY_AFTER_SEC` when missing or not a number. */
+export function parseRetryAfter(header: string | null): number {
+  const value = header?.trim() ?? "";
+  return /^\d+$/.test(value) ? Number(value) : DEFAULT_RETRY_AFTER_SEC;
+}
+
+/**
+ * POST /chat and yield its SSE events; a network failure becomes one `error` event,
+ * a `429` one `rateLimited` event.
+ */
 export async function* askChat(
   question: string,
   history: ChatMessage[] = [],
@@ -111,6 +127,13 @@ export async function* askChat(
       body: JSON.stringify({ question, topics: readTopics(), history }),
       signal,
     });
+    if (res.status === 429) {
+      yield {
+        type: "rateLimited",
+        retryAfter: parseRetryAfter(res.headers.get("Retry-After")),
+      };
+      return;
+    }
     if (!res.ok || !res.body) {
       yield { type: "error" };
       return;

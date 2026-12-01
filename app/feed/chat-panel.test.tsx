@@ -1,4 +1,5 @@
 import {
+  act,
   cleanup,
   render,
   screen,
@@ -101,6 +102,57 @@ describe("ChatPanel", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "The assistant is unavailable right now",
     );
+  });
+
+  describe("rate limit", () => {
+    afterEach(() => vi.useRealTimers());
+
+    it("shows the muted limit message and disables Send until Retry-After passes", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      askChat.mockImplementation(() =>
+        events([{ type: "rateLimited", retryAfter: 30 }]),
+      );
+      const user = await ask("first");
+      expect(await screen.findByTestId("rate-limited")).toHaveTextContent(
+        "You've reached request limit, try later",
+      );
+      expect(screen.getByTestId("rate-limited")).toHaveClass("text-zinc-500");
+      expect(screen.queryByRole("alert")).toBeNull();
+      await user.type(screen.getByLabelText("Question"), "second");
+      const send = screen.getByRole("button", { name: "Send" });
+      expect(send).toBeDisabled();
+      await act(() => vi.advanceTimersByTimeAsync(29_000));
+      expect(send).toBeDisabled();
+      await act(() => vi.advanceTimersByTimeAsync(1_000));
+      expect(send).toBeEnabled();
+    });
+
+    it("does not send a rate-limited turn as history", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      askChat
+        .mockImplementationOnce(() =>
+          events([{ type: "delta", text: "Answer" }, { type: "done" }]),
+        )
+        .mockImplementationOnce(() =>
+          events([{ type: "rateLimited", retryAfter: 1 }]),
+        )
+        .mockImplementation(() =>
+          events([{ type: "delta", text: "Later" }, { type: "done" }]),
+        );
+      const user = await ask("first");
+      await screen.findByText("Answer");
+      await user.type(screen.getByLabelText("Question"), "limited");
+      await user.click(screen.getByRole("button", { name: "Send" }));
+      await screen.findByTestId("rate-limited");
+      await act(() => vi.advanceTimersByTimeAsync(1_000));
+      await user.type(screen.getByLabelText("Question"), "third");
+      await user.click(screen.getByRole("button", { name: "Send" }));
+      await waitFor(() => expect(askChat).toHaveBeenCalledTimes(3));
+      expect(askChat.mock.calls[2][1]).toEqual([
+        { role: "user", content: "first" },
+        { role: "assistant", content: "Answer" },
+      ]);
+    });
   });
 
   it("keeps previous question/answer pairs", async () => {
