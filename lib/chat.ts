@@ -130,6 +130,7 @@ export async function* askChat(
     if (res.status === 429) {
       yield {
         type: "rateLimited",
+        // Readable only because the backend exposes it: personal-feed-showcase-be/src/main.ts.
         retryAfter: parseRetryAfter(res.headers.get("Retry-After")),
       };
       return;
