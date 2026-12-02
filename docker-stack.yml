@@ -1,0 +1,13 @@
+version: "3.5"
+services:
+  frontend:
+    image: 2muchcoffee/personal-feed-frontend:${TAG:?}
+    env_file: .env
+    ports:
+      - $PORT:$PORT
+    command: "npm start"
+    deploy:
+      replicas: 1
+      placement:
+        constraints:
+          - node.labels.node-1 == true
